@@ -1,447 +1,52 @@
-html
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WebXR VR Песочница</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      overflow: hidden;
-      background: #111827;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #fff;
-      user-select: none;
-    }
-    #ui {
-      position: fixed;
-      top: 16px;
-      left: 16px;
-      z-index: 10;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      max-width: calc(100% - 32px);
-    }
-    button {
-      background: rgba(31, 41, 55, 0.85);
-      color: #f9fafb;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 10px 14px;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      backdrop-filter: blur(6px);
-      transition: background 0.15s, transform 0.1s;
-    }
-    button:hover { background: rgba(55, 65, 81, 0.95); }
-    button:active { transform: scale(0.96); }
-    #vr-btn {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10;
-      background: #2563eb;
-      border-color: #60a5fa;
-      padding: 14px 28px;
-      font-size: 16px;
-    }
-    #vr-btn:hover { background: #1d4ed8; }
-    #vr-btn:disabled {
-      background: #374151;
-      border-color: #4b5563;
-      color: #9ca3af;
-      cursor: not-allowed;
-    }
-    #hint {
-      position: fixed;
-      bottom: 80px;
-      left: 50%;
-      transform: translateX(-50%);
-      font-size: 13px;
-      color: #d1d5db;
-      background: rgba(0, 0, 0, 0.5);
-      padding: 6px 12px;
-      border-radius: 6px;
-      text-align: center;
-      pointer-events: none;
-    }
-  </style>
+  <meta charset="UTF-8">
+  <title>VR Песочница</title>
+  <!-- Подключаем A-Frame и движок физики -->
+  <script src="https://aframe.io"></script>
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://unpkg.com@^3.0.4/dist/super-hands.min.js"></script>
 </head>
 <body>
-  <div id="ui">
-    <button id="spawn-box">+ Куб</button>
-    <button id="spawn-sphere">+ Шар</button>
-    <button id="spawn-cyl">+ Цилиндр</button>
-    <button id="spawn-tower">+ Башня</button>
-    <button id="clear-all">Очистить</button>
-  </div>
+  <!-- Сцена с включенной физикой и стандартной кнопкой VR -->
+  <a-scene physics="gravity: -9.8; debug: false" background="color: #87CEEB">
+    
+    <!-- Освещение -->
+    <a-light type="ambient" color="#ffffff" intensity="0.6"></a-light>
+    <a-light type="directional" position="2 5 3" intensity="0.8" castShadow="true"></a-light>
 
-  <div id="hint">ПК: ЛКМ — тянуть, ПКМ — вращать камеру | VR: Курок (Trigger) — схватить/бросить, Кнопка A/X — новый куб</div>
-  <button id="vr-btn" disabled>Проверка WebXR...</button>
+    <!-- Пол (статичный объект, сквозь который ничего не проваливается) -->
+    <a-plane position="0 0 0" rotation="-90 0 0" width="30" height="30" color="#4CAF50" static-body></a-plane>
 
-  <script type="module">
-    import * as THREE from 'https://esm.sh';
-    import { OrbitControls } from 'https://esm.sh';
-    import * as CANNON from 'https://esm.sh';
+    <!-- Стол-верстак перед игроком -->
+    <a-box position="0 0.5 -1.5" width="2.2" height="1" depth="1" color="#795548" static-body></a-box>
 
-    // --- Сцена, камера и рендерер ---
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1e293b);
-    scene.fog = new THREE.Fog(0x1e293b, 12, 35);
+    <!-- Интерактивные объекты на столе (можно хватать и кидать) -->
+    <a-box position="-0.6 1.2 -1.5" width="0.25" height="0.25" depth="0.25" color="#FF5722" dynamic-body grabbable></a-box>
+    <a-box position="-0.2 1.2 -1.5" width="0.25" height="0.25" depth="0.25" color="#FFC107" dynamic-body grabbable></a-box>
+    <a-sphere position="0.2 1.2 -1.5" radius="0.15" color="#2196F3" dynamic-body grabbable></a-sphere>
+    <a-cylinder position="0.6 1.2 -1.5" radius="0.12" height="0.3" color="#9C27B0" dynamic-body grabbable></a-cylinder>
 
-    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 100);
-    camera.position.set(0, 1.7, 3.2);
+    <!-- Башня из блоков справа от игрока для разрушения -->
+    <a-box position="1.8 0.3 -1.2" width="0.5" height="0.5" depth="0.5" color="#E91E63" dynamic-body grabbable></a-box>
+    <a-box position="1.8 0.8 -1.2" width="0.5" height="0.5" depth="0.5" color="#00BCD4" dynamic-body grabbable></a-box>
+    <a-box position="1.8 1.3 -1.2" width="0.5" height="0.5" depth="0.5" color="#8BC34A" dynamic-body grabbable></a-box>
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.xr.enabled = true;
-    document.body.appendChild(renderer.domElement);
+    <!-- Игрок и VR-контроллеры с лазерами и возможностью хватания -->
+    
+      <a-camera position="0 1.6 0"></a-camera>
+      
+      <!-- Левая рука -->
+      
+      
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 1, 0);
-    controls.update();
+      <!-- Правая рука -->
+      
+      
+    
 
-    // --- Освещение ---
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.1);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
-    dirLight.position.set(5, 10, 5);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
-    scene.add(dirLight);
-
-    // --- Физический мир ---
-    const world = new CANNON.World();
-    world.gravity.set(0, -9.82, 0);
-    world.broadphase = new CANNON.NaiveBroadphase();
-    world.solver.iterations = 10;
-
-    const defaultMat = new CANNON.Material('default');
-    const contactMat = new CANNON.ContactMaterial(defaultMat, defaultMat, {
-      friction: 0.5,
-      restitution: 0.35
-    });
-    world.addContactMaterial(contactMat);
-
-    // Пол
-    const floorMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(30, 30),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 })
-    );
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.receiveShadow = true;
-    scene.add(floorMesh);
-
-    const grid = new THREE.GridHelper(30, 30, 0x38bdf8, 0x1e293b);
-    grid.position.y = 0.002;
-    scene.add(grid);
-
-    const floorBody = new CANNON.Body({
-      type: CANNON.Body.STATIC,
-      shape: new CANNON.Plane(),
-      material: defaultMat
-    });
-    floorBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
-    world.addBody(floorBody);
-
-    // Стол перед игроком
-    const tableMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.8, 0.08, 1.0),
-      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 })
-    );
-    tableMesh.position.set(0, 0.75, -0.8);
-    tableMesh.castShadow = true;
-    tableMesh.receiveShadow = true;
-    scene.add(tableMesh);
-
-    const tableBody = new CANNON.Body({
-      type: CANNON.Body.STATIC,
-      shape: new CANNON.Box(new CANNON.Vec3(0.9, 0.04, 0.5)),
-      position: new CANNON.Vec3(0, 0.75, -0.8),
-      material: defaultMat
-    });
-    world.addBody(tableBody);
-
-    // --- Объекты ---
-    const objects = [];
-    const palette = [0xf43f5e, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0x06b6d4];
-
-    function randomColor() {
-      return palette[Math.floor(Math.random() * palette.length)];
-    }
-
-    function spawnObject(type, pos = null, size = 0.22) {
-      const spawnPos = pos || new THREE.Vector3(
-        (Math.random() - 0.5) * 0.8,
-        1.4 + Math.random() * 0.4,
-        -0.8 + (Math.random() - 0.5) * 0.4
-      );
-
-      let geometry, shape;
-      if (type === 'box') {
-        geometry = new THREE.BoxGeometry(size, size, size);
-        shape = new CANNON.Box(new CANNON.Vec3(size / 2, size / 2, size / 2));
-      } else if (type === 'sphere') {
-        const r = size * 0.55;
-        geometry = new THREE.SphereGeometry(r, 24, 24);
-        shape = new CANNON.Sphere(r);
-      } else {
-        const r = size * 0.45;
-        const h = size * 1.1;
-        geometry = new THREE.CylinderGeometry(r, r, h, 20);
-        shape = new CANNON.Cylinder(r, r, h, 16);
-      }
-
-      const mesh = new THREE.Mesh(
-        geometry,
-        new THREE.MeshStandardMaterial({ color: randomColor(), roughness: 0.4, metalness: 0.1 })
-      );
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.position.copy(spawnPos);
-      scene.add(mesh);
-
-      const body = new CANNON.Body({
-        mass: 1,
-        shape,
-        position: new CANNON.Vec3(spawnPos.x, spawnPos.y, spawnPos.z),
-        material: defaultMat,
-        linearDamping: 0.05,
-        angularDamping: 0.05
-      });
-      world.addBody(body);
-
-      const item = { mesh, body };
-      objects.push(item);
-      return item;
-    }
-
-    function spawnTower() {
-      const baseZ = -0.8;
-      const s = 0.18;
-      for (let row = 0; row < 4; row++) {
-        for (let col = -1; col <= 1; col++) {
-          spawnObject('box', new THREE.Vector3(col * (s + 0.01), 0.8 + s / 2 + row * (s + 0.005), baseZ), s);
-        }
-      }
-    }
-
-    function clearObjects() {
-      for (const obj of objects) {
-        scene.remove(obj.mesh);
-        obj.mesh.geometry.dispose();
-        obj.mesh.material.dispose();
-        world.removeBody(obj.body);
-      }
-      objects.length = 0;
-    }
-
-    spawnTower();
-    spawnObject('sphere', new THREE.Vector3(-0.45, 1.1, -0.65), 0.24);
-    spawnObject('cylinder', new THREE.Vector3(0.45, 1.1, -0.65), 0.24);
-
-    document.getElementById('spawn-box').onclick = () => spawnObject('box');
-    document.getElementById('spawn-sphere').onclick = () => spawnObject('sphere');
-    document.getElementById('spawn-cyl').onclick = () => spawnObject('cylinder');
-    document.getElementById('spawn-tower').onclick = () => spawnTower();
-    document.getElementById('clear-all').onclick = () => clearObjects();
-
-    // --- VR Контроллеры ---
-    const raycaster = new THREE.Raycaster();
-    const tempMatrix = new THREE.Matrix4();
-    const controllers = [];
-
-    function setupController(index) {
-      const controller = renderer.xr.getController(index);
-      const lineGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(0, 0, -3)
-      ]);
-      const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
-      controller.add(line);
-      scene.add(controller);
-
-      const state = {
-        controller,
-        grabbed: null,
-        grabDistance: 0,
-        prevPos: new THREE.Vector3(),
-        velocity: new THREE.Vector3(),
-        spawnCooldown: false
-      };
-
-      controller.addEventListener('connected', (e) => {
-        state.gamepad = e.data.gamepad;
-      });
-
-      controller.addEventListener('selectstart', () => {
-        tempMatrix.identity().extractRotation(controller.matrixWorld);
-        raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
-        raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
-
-        const hits = raycaster.intersectObjects(objects.map(o => o.mesh), false);
-        if (hits.length > 0) {
-          const hit = hits[0];
-          const found = objects.find(o => o.mesh === hit.object);
-          if (found) {
-            state.grabbed = found;
-            state.grabDistance = Math.min(hit.distance, 2.5);
-            found.body.type = CANNON.Body.KINEMATIC;
-            found.body.velocity.setZero();
-            found.body.angularVelocity.setZero();
-          }
-        }
-      });
-
-      controller.addEventListener('selectend', () => {
-        if (state.grabbed) {
-          const b = state.grabbed.body;
-          b.type = CANNON.Body.DYNAMIC;
-          b.wakeUp();
-          b.velocity.set(state.velocity.x * 1.5, state.velocity.y * 1.5, state.velocity.z * 1.5);
-          state.grabbed = null;
-        }
-      });
-
-      controllers.push(state);
-    }
-
-Используйте код с осторожностью.
-setupController(0);
-setupController(1);
-// --- Захват мышью на ПК ---
-const mouse = new THREE.Vector2();
-const dragPlane = new THREE.Plane();
-const dragPoint = new THREE.Vector3();
-let mouseGrabbed = null;
-window.addEventListener('pointerdown', (e) => {
-if (renderer.xr.isPresenting || e.button !== 0) return;
-mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
-mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
-raycaster.setFromCamera(mouse, camera);
-const hits = raycaster.intersectObjects(objects.map(o => o.mesh), false);
-if (hits.length > 0) {
-controls.enabled = false;
-mouseGrabbed = objects.find(o => o.mesh === hits[0].object);
-dragPlane.setFromNormalAndCoplanarPoint(
-camera.getWorldDirection(new THREE.Vector3()).negate(),
-hits[0].point
-);
-mouseGrabbed.body.type = CANNON.Body.KINEMATIC;
-mouseGrabbed.body.velocity.setZero();
-mouseGrabbed.body.angularVelocity.setZero();
-}
-});
-window.addEventListener('pointermove', (e) => {
-if (!mouseGrabbed) return;
-mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
-mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
-raycaster.setFromCamera(mouse, camera);
-if (raycaster.ray.intersectPlane(dragPlane, dragPoint)) {
-mouseGrabbed.body.position.set(dragPoint.x, Math.max(0.1, dragPoint.y), dragPoint.z);
-}
-});
-window.addEventListener('pointerup', () => {
-if (mouseGrabbed) {
-mouseGrabbed.body.type = CANNON.Body.DYNAMIC;
-mouseGrabbed.body.wakeUp();
-mouseGrabbed = null;
-controls.enabled = true;
-}
-});
-// --- Кнопка WebXR ---
-const vrBtn = document.getElementById('vr-btn');
-let currentSession = null;
-async function initVRButton() {
-if (!('xr' in navigator)) {
-vrBtn.textContent = 'WebXR не поддерживается';
-return;
-}
-try {
-const supported = await navigator.xr.isSessionSupported('immersive-vr');
-if (!supported) {
-vrBtn.textContent = window.isSecureContext
-? 'VR-шлем не обнаружен'
-: 'VR недоступен (нужен HTTPS)';
-return;
-}
-vrBtn.disabled = false;
-vrBtn.textContent = 'Войти в VR';
-vrBtn.onclick = async () => {
-if (!currentSession) {
-try {
-const session = await navigator.xr.requestSession('immersive-vr', {
-optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
-});
-await renderer.xr.setSession(session);
-currentSession = session;
-vrBtn.textContent = 'Выйти из VR';
-session.addEventListener('end', () => {
-currentSession = null;
-vrBtn.textContent = 'Войти в VR';
-});
-} catch (err) {
-alert('Ошибка запуска VR: ' + err.message);
-}
-} else {
-currentSession.end();
-}
-};
-} catch (e) {
-vrBtn.textContent = 'Ошибка проверки WebXR';
-}
-}
-initVRButton();
-// --- Игровой цикл ---
-window.addEventListener('resize', () => {
-camera.aspect = window.innerWidth / window.innerHeight;
-camera.updateProjectionMatrix();
-renderer.setSize(window.innerWidth, window.innerHeight);
-});
-const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-const dt = Math.min(clock.getDelta(), 0.05);
-for (const state of controllers) {
-const c = state.controller;
-const curPos = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
-if (dt > 0) {
-state.velocity.subVectors(curPos, state.prevPos).divideScalar(dt);
-}
-state.prevPos.copy(curPos);
-// Спавн случайного объекта по кнопке A/X на контроллере в VR
-if (state.gamepad && state.gamepad.buttons[4]) {
-if (state.gamepad.buttons[4].pressed && !state.spawnCooldown) {
-state.spawnCooldown = true;
-const types = ['box', 'sphere', 'cylinder'];
-const rndType = types[Math.floor(Math.random() * types.length)];
-spawnObject(rndType, curPos.clone().add(new THREE.Vector3(0, 0.15, -0.25)));
-} else if (!state.gamepad.buttons[4].pressed) {
-state.spawnCooldown = false;
-}
-}
-if (state.grabbed) {
-tempMatrix.identity().extractRotation(c.matrixWorld);
-const dir = new THREE.Vector3(0, 0, -1).applyMatrix4(tempMatrix);
-const target = curPos.clone().addScaledVector(dir, state.grabDistance);
-state.grabbed.body.position.set(target.x, Math.max(0.05, target.y), target.z);
-state.grabbed.body.quaternion.set(
-c.quaternion.x, c.quaternion.y, c.quaternion.z, c.quaternion.w
-);
-}
-}
-world.step(1 / 60, dt, 3);
-for (const obj of objects) {
-obj.mesh.position.copy(obj.body.position);
-obj.mesh.quaternion.copy(obj.body.quaternion);
-}
-controls.update();
-renderer.render(scene, camera);
-});
-
+  </a-scene>
+</body>
+</html>
