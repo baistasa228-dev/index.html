@@ -3,50 +3,188 @@
 <head>
   <meta charset="UTF-8">
   <title>VR Песочница</title>
-  <!-- Подключаем A-Frame и движок физики -->
-  <script src="https://aframe.io"></script>
-  <script src="https://jsdelivr.net"></script>
-  <script src="https://jsdelivr.net"></script>
-  <script src="https://unpkg.com@^3.0.4/dist/super-hands.min.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; }
+  </style>
 </head>
 <body>
-  <!-- Сцена с включенной физикой и стандартной кнопкой VR -->
-  <a-scene physics="gravity: -9.8; debug: false" background="color: #87CEEB">
-    
-    <!-- Освещение -->
-    <a-light type="ambient" color="#ffffff" intensity="0.6"></a-light>
-    <a-light type="directional" position="2 5 3" intensity="0.8" castShadow="true"></a-light>
 
-    <!-- Пол (статичный объект, сквозь который ничего не проваливается) -->
-    <a-plane position="0 0 0" rotation="-90 0 0" width="30" height="30" color="#4CAF50" static-body></a-plane>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com",
+      "three/addons/": "https://unpkg.com"
+    }
+  }
+</script>
 
-    <!-- Стол-верстак перед игроком -->
-    <a-box position="0 0.5 -1.5" width="2.2" height="1" depth="1" color="#795548" static-body></a-box>
+<script type="module">
+  import * as THREE from 'three';
+  import { VRButton } from 'three/addons/webxr/VRButton.js';
+  import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 
-    <!-- Интерактивные объекты на столе (можно хватать и кидать) -->
-    <a-box position="-0.6 1.2 -1.5" width="0.25" height="0.25" depth="0.25" color="#FF5722" dynamic-body grabbable></a-box>
-    <a-box position="-0.2 1.2 -1.5" width="0.25" height="0.25" depth="0.25" color="#FFC107" dynamic-body grabbable></a-box>
-    <a-sphere position="0.2 1.2 -1.5" radius="0.15" color="#2196F3" dynamic-body grabbable></a-sphere>
-    <a-cylinder position="0.6 1.2 -1.5" radius="0.12" height="0.3" color="#9C27B0" dynamic-body grabbable></a-cylinder>
+  // 1. Сцена и камера
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87CEEB);
 
-    <!-- Башня из блоков справа от игрока для разрушения -->
-    <a-box position="1.8 0.3 -1.2" width="0.5" height="0.5" depth="0.5" color="#E91E63" dynamic-body grabbable></a-box>
-    <a-box position="1.8 0.8 -1.2" width="0.5" height="0.5" depth="0.5" color="#00BCD4" dynamic-body grabbable></a-box>
-    <a-box position="1.8 1.3 -1.2" width="0.5" height="0.5" depth="0.5" color="#8BC34A" dynamic-body grabbable></a-box>
+  const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 50);
+  camera.position.set(0, 1.6, 0);
 
-    <!-- Игрок и VR-контроллеры с лазерами и возможностью хватания -->
-    
-      <a-camera position="0 1.6 0"></a-camera>
-      
-      <!-- Левая рука -->
-      
-      
+  // 2. Рендерер и кнопка VR
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.xr.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  document.body.appendChild(VRButton.createButton(renderer));
 
-      <!-- Правая рука -->
-      
-      
-    
+  // 3. Свет
+  scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(2, 5, 3);
+  scene.add(dirLight);
 
-  </a-scene>
+  // 4. Пол и стол
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(30, 30),
+    new THREE.MeshStandardMaterial({ color: 0x4CAF50 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+
+  const table = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 1, 1),
+    new THREE.MeshStandardMaterial({ color: 0x795548 })
+  );
+  table.position.set(0, 0.5, -1.5);
+  scene.add(table);
+
+  // 5. Интерактивные объекты с простой физикой
+  const objects = [];
+  const colors = [0xFF5722, 0xFFC107, 0x2196F3, 0x9C27B0, 0xE91E63];
+
+  function createBlock(x, y, z) {
+    const size = 0.25;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(size, size, size),
+      new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)] })
+    );
+    mesh.position.set(x, y, z);
+    mesh.userData = {
+      velocity: new THREE.Vector3(0, 0, 0),
+      size: size,
+      grabbedBy: null,
+      prevPos: mesh.position.clone()
+    };
+    scene.add(mesh);
+    objects.push(mesh);
+  }
+
+  // Создаем начальные кубики на столе
+  for (let i = -2; i <= 2; i++) {
+    createBlock(i * 0.35, 1.3, -1.5);
+  }
+
+  // 6. Настройка VR-контроллеров и лучей
+  const controllerModelFactory = new XRControllerModelFactory();
+  const raycaster = new THREE.Raycaster();
+  const tempMatrix = new THREE.Matrix4();
+
+  function setupController(index) {
+    const controller = renderer.xr.getController(index);
+    scene.add(controller);
+
+    const grip = renderer.xr.getControllerGrip(index);
+    grip.add(controllerModelFactory.createControllerModel(grip));
+    scene.add(grip);
+
+    // Луч-указка
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -5)]),
+      new THREE.LineBasicMaterial({ color: 0xffffff })
+    );
+    controller.add(line);
+
+    // Событие нажатия курка (хватание)
+    controller.addEventListener('selectstart', () => {
+      tempMatrix.identity().extractRotation(controller.matrixWorld);
+      raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+      raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+
+      const intersects = raycaster.intersectObjects(objects);
+      if (intersects.length > 0) {
+        const obj = intersects[0].object;
+        obj.userData.grabbedBy = controller;
+        controller.attach(obj);
+      }
+    });
+
+    // Событие отпускания курка (бросок)
+    controller.addEventListener('selectend', () => {
+      objects.forEach(obj => {
+        if (obj.userData.grabbedBy === controller) {
+          scene.attach(obj);
+          obj.userData.grabbedBy = null;
+        }
+      });
+    });
+
+    return controller;
+  }
+
+  setupController(0);
+  setupController(1);
+
+  // 7. Игровой цикл и физика падения
+  const clock = new THREE.Clock();
+
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    objects.forEach(obj => {
+      const data = obj.userData;
+      const half = data.size / 2;
+
+      if (data.grabbedBy) {
+        // Вычисляем скорость броска пока объект в руке
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        data.velocity.subVectors(worldPos, data.prevPos).divideScalar(dt || 0.016);
+        data.prevPos.copy(worldPos);
+      } else {
+        // Гравитация
+        data.velocity.y -= 9.8 * dt;
+        obj.position.addScaledVector(data.velocity, dt);
+
+        // Столкновение с полом
+        if (obj.position.y < half) {
+          obj.position.y = half;
+          data.velocity.y *= -0.3;
+          data.velocity.x *= 0.8;
+          data.velocity.z *= 0.8;
+        }
+
+        // Столкновение со столом (верх стола на высоте 1.0)
+        const onTableX = Math.abs(obj.position.x) < 1.1;
+        const onTableZ = Math.abs(obj.position.z - (-1.5)) < 0.5;
+        if (onTableX && onTableZ && obj.position.y - half < 1.0 && obj.position.y > 0.8 && data.velocity.y <= 0) {
+          obj.position.y = 1.0 + half;
+          data.velocity.y *= -0.3;
+          data.velocity.x *= 0.8;
+          data.velocity.z *= 0.8;
+        }
+
+        data.prevPos.copy(obj.position);
+      }
+    });
+
+    renderer.render(scene, camera);
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+</script>
 </body>
 </html>
